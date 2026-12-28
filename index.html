@@ -1,45 +1,26 @@
-<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Jesús Trader FX V2</title>
-<style>body{background:#101723;color:#eaf1ff;font:16px system-ui;max-width:760px;margin:auto;padding:18px}button,select{background:#25364e;color:white;border:1px solid #59708d;padding:12px;border-radius:8px}section{background:#192335;padding:16px;border-radius:12px;margin:12px 0}.big{font-size:42px;color:#75baff}.bar{display:inline-block;background:#75baff;height:10px}label{display:block;margin:10px 0}small{color:#b3c1d4}</style>
-<h2>JESÚS TRADER FX</h2><p>Matches Analyzer V3 HTTPS · Demo sin dinero real</p>
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Jesús Trader FX V4</title>
+<style>body{background:#101723;color:#eaf1ff;font:16px system-ui;max-width:760px;margin:auto;padding:18px}button,select{background:#25364e;color:white;border:1px solid #59708d;padding:12px;border-radius:8px}section{background:#192335;padding:16px;border-radius:12px;margin:12px 0}.big{font-size:38px;color:#75baff;overflow-wrap:anywhere}.bar{display:inline-block;background:#75baff;height:10px}label{display:block;margin:10px 0}small{color:#b3c1d4}</style>
+<h2>JESÚS TRADER FX</h2><p>Matches Analyzer V4 · Datos públicos · Sin compras</p>
 <label>Mercado <select id="market"><option value="1HZ100V">Volatility 100 (1s)</option><option value="R_100">Volatility 100</option></select></label>
 <label>Ventana <select id="window"><option>100</option><option>500</option><option>1000</option></select></label>
 <button id="start">Conectar a Deriv</button> <button id="stop">Detener</button>
 <section><small id="status">Desconectado</small><div id="quote" class="big">—</div><div id="signal">Esperando datos</div></section>
 <section id="stats"></section><section id="result">Aciertos: 0 · Fallos: 0 · Efectividad: —</section>
-<section><small>Referencia teórica: 10% por dígito si los ticks son uniformes e independientes. El candidato es el líder de frecuencia histórica, no una predicción garantizada. Sin compras ni credenciales.</small></section>
+<section><small>Prueba experimental: frecuencia histórica, no predicción garantizada. Referencia teórica 10% si los dígitos son uniformes e independientes. No conecta con cuentas ni ejecuta compras.</small></section>
 <script>
-let ws=null,ds=[],wins=0,losses=0,timer=null;
+let ws=null,ds=[],wins=0,losses=0,last=null,stamp=0,hist=null,precision=null,session=0;
 const $=id=>document.getElementById(id);
-function render(d,q){
- $('quote').textContent=q+' → '+d;
- const w=ds.slice(-Number($('window').value)), c=Array(10).fill(0);w.forEach(x=>c[x]++);
- $('stats').innerHTML=c.map((v,i)=>`<div>${i} <span class="bar" style="width:${w.length?v/w.length*100:0}%"></span> ${w.length?(100*v/w.length).toFixed(1):0}%</div>`).join('');
- let max=Math.max(...c), leaders=c.map((v,i)=>v===max?i:-1).filter(i=>i>=0);
- $('signal').textContent=w.length>=20&&leaders.length===1?'Candidato para el próximo tick: '+leaders[0]+' · Frecuencia '+(100*max/w.length).toFixed(1)+'%':'Sin candidato único';
- $('result').textContent=`Aciertos: ${wins} · Fallos: ${losses} · Efectividad: ${wins+losses?(100*wins/(wins+losses)).toFixed(1)+'%':'—'}`;
-}
-$('start').onclick=()=>{
- if(ws)ws.close();ds=[];wins=losses=0;let last=null,stamp=0;
- try{ws=new WebSocket('wss://ws.derivws.com/websockets/v3?app_id=1089');}
- catch(err){$('status').textContent='El navegador bloqueó la conexión: '+err.message;return}
- timer=setTimeout(()=>{if(ws&&ws.readyState===1&&!ds.length)$('status').textContent='Sin respuesta de Deriv. Prueba abrir desde Archivos o un servidor HTTPS.';},12000);
- $('status').textContent='Conectando…';
- ws.onopen=()=>{ws.send(JSON.stringify({ticks_history:$('market').value,adjust_start_time:1,count:1000,end:'latest',style:'ticks',subscribe:1}));};
- ws.onmessage=e=>{let m=JSON.parse(e.data);if(m.error){$('status').textContent=m.error.message;return}
- if(m.history){ds=m.history.prices.map(x=>Number(Number(x).toFixed(2).slice(-1)));stamp=m.history.times.at(-1);$('status').textContent='En vivo · Historial cargado';}
- if(m.msg_type==='tick'){
- let t=m.tick;if(t.epoch<=stamp)return;stamp=t.epoch;
- let q=Number(t.quote).toFixed(t.pip_size??2),d=Number(q.slice(-1));
- if(last!==null){if(last===d)wins++;else losses++}
- ds.push(d);let c=Array(10).fill(0);ds.slice(-Number($('window').value)).forEach(x=>c[x]++);
- let max=Math.max(...c),leaders=c.map((v,i)=>v===max?i:-1).filter(i=>i>=0);
- last=ds.length>=20&&leaders.length===1?leaders[0]:null;render(d,q);
- }
- if(m.history){clearTimeout(timer);$('status').textContent='Conectado · '+ds.length+' ticks';render(ds.at(-1),Number(m.history.prices.at(-1)).toFixed(2));}
- };
- ws.onerror=()=>{$('status').textContent='Error de conexión WebSocket. El navegador o la red pueden estar bloqueándola.';};
- ws.onclose=e=>{clearTimeout(timer);if(e.code!==1000)$('status').textContent='Conexión cerrada (código '+e.code+'). Verifica la red y el acceso al servidor de Deriv.';else $('status').textContent='Desconectado';};
+function candidate(){let c=Array(10).fill(0);ds.slice(-Number($('window').value)).forEach(d=>c[d]++);let m=Math.max(...c),a=c.map((v,i)=>v===m?i:-1).filter(i=>i>=0);return ds.length>=20&&a.length===1?a[0]:null}
+function digit(q){return Number(Number(q).toFixed(precision).slice(-1))}
+function render(q,d){$('quote').textContent=q+' → '+d;let w=ds.slice(-Number($('window').value)),c=Array(10).fill(0);w.forEach(x=>c[x]++);$('stats').innerHTML=c.map((v,i)=>`<div>${i} <span class="bar" style="width:${100*v/w.length}%"></span> ${w.length?(100*v/w.length).toFixed(1):0}%</div>`).join('');let a=candidate();$('signal').textContent=a===null?'Sin candidato único':'Candidato próximo tick: '+a;$('result').textContent=`Aciertos: ${wins} · Fallos: ${losses} · Efectividad: ${wins+losses?(100*wins/(wins+losses)).toFixed(1)+'%':'—'}`;}
+$('start').onclick=()=>{let run=++session;if(ws)ws.close();ds=[];wins=losses=0;last=null;stamp=0;hist=null;precision=null;$('quote').textContent='—';$('stats').textContent='';$('result').textContent='Aciertos: 0 · Fallos: 0 · Efectividad: —';$('signal').textContent='Esperando datos';$('status').textContent='Conectando a la API pública…';let socket;try{socket=new WebSocket('wss://api.derivws.com/trading/v1/options/ws/public');ws=socket}catch(e){$('status').textContent=e.message;return}
+let timeout=setTimeout(()=>{if(run===session&&!ds.length)$('status').textContent='Sin ticks después de 15 segundos. Revisa la red o el acceso a Deriv.'},15000);
+socket.onopen=()=>{if(run!==session)return;$('status').textContent='Servidor conectado · Solicitando ticks…';socket.send(JSON.stringify({ticks_history:$('market').value,count:1000,end:'latest',style:'ticks'}));};
+socket.onmessage=e=>{if(run!==session)return;let m;try{m=JSON.parse(e.data)}catch{return}if(m.error){$('status').textContent='Deriv: '+m.error.message;return}if(m.history){hist=m.history;socket.send(JSON.stringify({ticks:$('market').value,subscribe:1}));return}if(m.tick){let t=m.tick;precision=Number.isInteger(t.pip_size)?t.pip_size:(String(t.quote).split('.')[1]||'').length;if(!ds.length&&hist){ds=hist.prices.map(digit);stamp=hist.times.at(-1);hist=null}if(t.epoch<=stamp)return;stamp=t.epoch;let d=digit(t.quote);if(last!==null){if(last===d)wins++;else losses++}ds.push(d);last=candidate();render(Number(t.quote).toFixed(precision),d);clearTimeout(timeout);$('status').textContent='En vivo · '+ds.length+' ticks · API pública';}};
+socket.onerror=()=>{if(run===session)$('status').textContent='Error de red al conectar con la API pública.'};
+socket.onclose=e=>{clearTimeout(timeout);if(run===session)$('status').textContent='Conexión cerrada · Código '+e.code;};
 };
-$('stop').onclick=()=>{clearTimeout(timer);if(ws)ws.close(1000);ws=null;};
-$('window').onchange=()=>{if(ds.length)render(ds.at(-1),'—')};
+$('stop').onclick=()=>{session++;if(ws)ws.close();ws=null;$('status').textContent='Desconectado'};
+$('market').onchange=()=>{session++;if(ws)ws.close();ws=null;$('status').textContent='Mercado cambiado. Presiona conectar.'};
+$('window').onchange=()=>{last=null;if(ds.length)render('—',ds.at(-1))};
 </script></html>
